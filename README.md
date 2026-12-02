@@ -11,7 +11,8 @@ Projet personnel de portfolio (IA générative, RAG, évaluation, industrialisat
 ## État d'avancement
 
 Le projet est **en cours de construction**. Le pipeline complet fonctionne en ligne de commande, de la
-recherche à la réponse citée. L'évaluation chiffrée, l'API web et la CI restent à faire.
+recherche à la réponse citée, et la recherche comme les réponses générées sont évaluées sur un jeu de
+test. L'API web, le suivi MLflow et la CI restent à faire.
 
 | Jalon | Contenu | État |
 | --- | --- | --- |
@@ -20,12 +21,11 @@ recherche à la réponse citée. L'évaluation chiffrée, l'API web et la CI res
 | 3 | PostgreSQL, recherche par mots-clés | Fait |
 | 4 | Recherche vectorielle (3 modèles), hybride, reranking | Fait |
 | 5 | Génération avec citations et refus, modèle local ou API | Fait, seuil de refus à calibrer |
-| 6 | Jeu de test et évaluation comparative | En cours |
+| 6 | Jeu de test et évaluation comparative | Fait |
 | 7 | API FastAPI, Docker, suivi MLflow | À faire |
 | 8 | Résultats, CI, publication | À faire |
 
-Aucun résultat chiffré n'est publié pour l'instant : les chiffres viendront uniquement de nos mesures,
-sur un jeu de test écrit pour le projet.
+Tous les chiffres publiés ici viennent de nos mesures, sur le jeu de test décrit plus bas.
 
 ## Comment ça marche (vue d'ensemble)
 
@@ -47,13 +47,135 @@ s'applique à une date `d` si `date_debut <= d < date_fin`, sauf les versions «
 | Étape | Choix | Remarque |
 | --- | --- | --- |
 | Corpus | Archive LEGI de la DILA, 1 article = 1 passage | Toutes les versions gardées, filtre par date |
-| Stockage | PostgreSQL 17 + pgvector, dans Docker | Une seule base pour texte, plein texte et vecteurs |
+| Stockage | PostgreSQL 17 + pgvector, dans Docker | Une seule base pour texte, plein texte, vecteurs et filtre de dates (voir plus bas) |
 | Mots-clés | Plein texte PostgreSQL (français, accents ignorés), mots reliés par OU | Score `ts_rank_cd`, ce n'est pas du BM25 |
 | Vecteurs | `BAAI/bge-m3`, `Qwen/Qwen3-Embedding-0.6B`, `intfloat/multilingual-e5-large` | Recherche exacte (cosinus), sans index approximatif |
 | Hybride | Reciprocal Rank Fusion (k = 60) | Fusion par rangs, pas par scores |
 | Reranking | `BAAI/bge-reranker-v2-m3` sur les 30 meilleurs candidats | Score ramené entre 0 et 1 |
 | Génération | Local via Ollama (`qwen3:4b`, `ministral-3:3b`) ou API Groq | Sortie JSON imposée par schéma |
 | Contrôle | Code Python, pas le modèle | Un article cité absent des passages fournis est invalide |
+
+**Pourquoi PostgreSQL + pgvector plutôt qu'une base vectorielle dédiée.** Le corpus compte 2 433
+versions d'articles : la recherche exacte sur tous les vecteurs prend moins de 30 ms, sans index
+approximatif. Le filtre de dates, la recherche plein texte et les vecteurs vivent dans la même base et la
+même requête SQL, et supprimer une version d'article supprime ses vecteurs. Une base vectorielle dédiée
+se justifierait à partir de millions de vecteurs ; pgvector propose aussi un index HNSW si le corpus
+grandit.
+
+## Résultats : recherche des articles
+
+Mesures sur la partie **test** du jeu de test : 26 questions avec réponse dans le Code. Pour chaque
+méthode, part des questions où le bon article est retrouvé, avec un intervalle de confiance à 95 %
+(bootstrap, 2 000 tirages). Corpus au 8 novembre 2026, commit `9a4ea1e`, carte graphique RTX 3060 Ti.
+
+| Méthode | hit@1 | hit@5 | hit@10 | recall@10 | MRR | Latence médiane |
+| --- | --- | --- | --- | --- | --- | --- |
+| Mots-clés (plein texte PostgreSQL) | 0,04 [0,00-0,12] | 0,27 [0,12-0,46] | 0,35 [0,15-0,54] | 0,38 [0,21-0,58] | 0,18 [0,08-0,30] | 31 ms |
+| Vecteurs bge-m3 | 0,35 [0,15-0,54] | **0,81** [0,65-0,96] | 0,81 [0,65-0,96] | 0,83 [0,69-0,94] | 0,65 [0,51-0,78] | 18 ms |
+| Vecteurs Qwen3-Embedding-0.6B | 0,42 [0,23-0,62] | 0,77 [0,62-0,92] | 0,81 [0,65-0,96] | 0,83 [0,69-0,94] | 0,68 [0,54-0,82] | 28 ms |
+| Vecteurs multilingual-e5-large | 0,31 [0,15-0,50] | 0,73 [0,54-0,88] | 0,73 [0,54-0,88] | 0,75 [0,60-0,88] | 0,57 [0,42-0,72] | 18 ms |
+| Hybride (RRF mots-clés + bge-m3) | 0,19 [0,04-0,35] | 0,65 [0,46-0,85] | 0,73 [0,54-0,88] | 0,77 [0,62-0,90] | 0,43 [0,30-0,56] | 52 ms |
+| Hybride + reranking bge-reranker-v2-m3 | 0,42 [0,23-0,62] | 0,77 [0,58-0,92] | **0,88** [0,77-1,00] | **0,90** [0,81-0,98] | **0,70** [0,56-0,85] | 317 ms |
+
+hit@k : le bon article est dans les k premiers résultats (pour une question qui demande plusieurs
+articles, il faut les trouver tous). recall@10 : part des articles attendus retrouvés. MRR : moyenne de
+1 / rang du premier bon article.
+
+**Ce qui est démontré** (écarts appariés sur les mêmes questions, intervalle à 95 % qui exclut zéro) :
+
+- toutes les méthodes par le sens battent les mots-clés, de +0,38 à +0,54 sur hit@5 ;
+- l'hybride fait moins bien que les vecteurs bge-m3 seuls (MRR -0,22, intervalle [-0,38 ; -0,06]) : sur
+  ce corpus, la recherche par mots-clés favorise les longs articles d'adaptation outre-mer, qui
+  contiennent presque tous les mots du Code, et dégrade la fusion.
+
+**Ce qui n'est pas démontré** : l'écart entre bge-m3, Qwen3 et le reranking. Par exemple, reranking
+contre bge-m3 sur hit@10 : +0,08, intervalle [0,00 ; +0,19]. Avec 26 questions, ces méthodes ne se
+départagent pas.
+
+Détail par question et par méthode : `eval/runs/`. Pour reproduire :
+
+```bash
+python -m lra.eval.retrieval --split test --methods keyword vector:bge-m3 vector:qwen3-0.6b vector:e5-large hybrid:bge-m3 rerank:bge-m3
+```
+
+## Résultats : réponses générées
+
+Même partie **test** : 40 questions, dont 26 avec réponse et 14 sans réponse (10 hors sujet, 4 pièges).
+Tous les modèles reçoivent exactement les mêmes 5 articles (hybride + reranking, calculés une seule fois)
+et le même prompt (`prompts/answer_v1.md`). Les modèles locaux tournent via Ollama sur une RTX 3060 Ti,
+seuls sur la carte graphique.
+
+**Sans seuil de refus** (le modèle décide seul de refuser) :
+
+| Modèle | Réponse correcte | Correcte ou partielle | Cite l'article attendu | Refus injustifié | Refus justifié | Bonne décision répondre / refuser | Latence médiane |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| qwen3.8-27b (API Groq) | **0,69** [0,50-0,85] | **0,81** [0,65-0,96] | **0,85** [0,69-0,96] | 0,08 [0,00-0,19] | **1,00** [1,00-1,00] | **0,95** [0,87-1,00] | non mesurée |
+| ministral-3:3b (local) | 0,58 [0,38-0,77] | 0,73 [0,54-0,88] | 0,77 [0,62-0,92] | 0,04 [0,00-0,12] | 0,86 [0,64-1,00] | 0,93 [0,82-1,00] | 1,3 s |
+| qwen3:4b (local) | 0,54 [0,35-0,73] | 0,69 [0,50-0,85] | 0,69 [0,50-0,85] | 0,00 [0,00-0,00] | 0,14 [0,00-0,36] | 0,70 [0,55-0,85] | 1,4 s |
+| qwen3:8b (local) | 0,50 [0,31-0,69] | 0,73 [0,54-0,88] | 0,77 [0,62-0,92] | 0,08 [0,00-0,19] | 0,93 [0,79-1,00] | 0,93 [0,82-1,00] | 1,8 s |
+
+**Avec un seuil de refus de 0,1** sur le score du reranker, choisi sur la partie dev :
+
+| Modèle | Réponse correcte | Refus injustifié | Refus justifié | Bonne décision répondre / refuser |
+| --- | --- | --- | --- | --- |
+| qwen3.8-27b (API Groq) | 0,62 [0,42-0,81] | 0,15 [0,04-0,31] | 1,00 [1,00-1,00] | 0,89 [0,79-0,97] |
+| ministral-3:3b (local) | 0,50 [0,31-0,69] | 0,12 [0,00-0,23] | 0,86 [0,64-1,00] | 0,88 [0,75-0,97] |
+| qwen3:4b (local) | 0,50 [0,31-0,69] | 0,08 [0,00-0,19] | 0,64 [0,43-0,86] | 0,82 [0,70-0,93] |
+| qwen3:8b (local) | 0,46 [0,27-0,65] | 0,15 [0,04-0,31] | 0,93 [0,79-1,00] | 0,88 [0,78-0,97] |
+
+Aucune réponse sans citation valide, pour aucun modèle, avec ou sans seuil.
+
+**Ce qu'on en retient :**
+
+- **Refuser à bon escient dépend surtout du modèle.** qwen3:4b ne refuse presque jamais (0,14) ; les trois
+  autres suivent la consigne de refus (0,86 à 1,00). C'est le seul écart net entre modèles.
+- **Le seuil de refus calibré sur dev ne se généralise pas.** Il aide qwen3:4b (bonnes décisions de 0,70 à
+  0,82) mais dégrade les trois autres modèles, en ajoutant des refus injustifiés. La partie dev ne compte
+  que 20 questions, dont 7 sans réponse, et 0,1 y était à égalité avec 0,2 : trop peu pour fixer un seuil
+  fiable. Hypothèse, à confirmer sur un jeu plus grand : un seuil global ne sert que de filet de sécurité
+  pour un modèle qui refuse mal. Nous ne l'avons pas réajusté après avoir vu ces résultats, pour ne pas
+  régler le système sur le test.
+- **Les écarts de réponses correctes ne sont pas démontrés** : les intervalles de 0,50 à 0,69 se
+  chevauchent largement. Le modèle de 27 milliards de paramètres est en tête sur tous les indicateurs,
+  sans écart significatif sur 26 questions.
+- **La latence Groq n'est pas publiée** pour ce lancement : la mesure incluait les pauses imposées par les
+  limites de débit du plan gratuit. Le code ne mesure plus désormais que la requête utile.
+
+**Comment la justesse est jugée.** Le code ne sait pas si « 25 000 euros » est juste. Un modèle juge
+(`openai/gpt-oss-120b` via Groq, prompt `prompts/judge_v1.md`) compare chaque réponse à la réponse de
+référence et la classe correcte, partielle ou fausse. Pour vérifier ce juge, 20 réponses tirées au hasard
+ont été classées à la main sans voir son verdict : **accord de 85 %, kappa de Cohen 0,72** (accord
+substantiel). Sur les 3 désaccords, le juge a classé « partielle » deux réponses fausses à la main (une
+condition inventée, un motif oublié) et une réponse correcte à la main. Il est donc un peu indulgent
+sur les erreurs de fond, et les taux de réponses fausses ci-dessus peuvent être légèrement sous-estimés.
+Détail : `eval/runs/review_20261202-011155.csv`.
+
+Pour reproduire, voir l'aide de `python -m lra.eval.generation --help` : recherche, génération par modèle,
+juge, calibrage, rapport et contrôle humain.
+
+## Jeu de test
+
+60 questions dans `eval/questions.jsonl` :
+
+| Catégorie | Nombre | Description |
+| --- | --- | --- |
+| Directes | 13 | vocabulaire proche du texte |
+| Reformulées | 14 | formulées comme un agent ou une entreprise, avec d'autres mots |
+| Plusieurs articles | 8 | la réponse demande tous les articles listés |
+| Dépendantes de la date | 4 | posées à une date passée : la bonne réponse dépend de la version alors en vigueur |
+| Hors sujet | 10 | autres domaines du droit : refus attendu |
+| Pièges | 11 | proches du sujet, mais le Code ne contient pas la réponse : refus attendu |
+
+Un tiers des questions (**dev**, 20) sert à régler le système, par exemple le seuil de refus ; les deux
+tiers restants (**test**, 40) servent uniquement à la mesure. Répartition aléatoire par catégorie, graine
+fixe.
+
+Chaque question avec réponse porte l'article attendu, une réponse de référence et un extrait du texte qui
+la justifie. Les questions ont été **rédigées avec l'aide d'une IA** à partir du corpus. Chaque extrait a
+été vérifié automatiquement dans la version de l'article applicable à la date de la question, et les
+absences de réponse des pièges ont été vérifiées par recherche dans le corpus. Trois questions ont été
+relues à la main ; les autres ne l'ont pas été (champ `validation`). C'est une limite : un jeu écrit à
+partir du texte peut reprendre son vocabulaire et avantager les mots-clés.
 
 ## Prérequis
 
@@ -203,6 +325,8 @@ src/lra/db/           schéma PostgreSQL, chargement
 src/lra/embeddings/   configurations des modèles, calcul des vecteurs
 src/lra/retrieval/    mots-clés, vecteurs, hybride, reranking
 src/lra/generation/   prompt, clients LLM (Ollama, API), réponse citée et refus
+src/lra/eval/         métriques, intervalles de confiance, banc d'évaluation
+eval/                 jeu de test (questions.jsonl) et résultats des mesures (runs/)
 tests/                tests ; fixtures/ contient un article réel et un fichier synthétique
 data/                 données locales, non versionnées
 ```
@@ -221,6 +345,10 @@ data/                 données locales, non versionnées
 - Le corpus est figé à la date de l'archive téléchargée ; les modifications ultérieures n'y sont pas.
 - Le contrôle des citations vérifie qu'un article cité fait partie des articles fournis, pas qu'il
   appuie réellement la phrase qui le cite.
+- Jeu de test petit (26 questions avec réponse dans la partie test) : les intervalles de confiance sont
+  larges et plusieurs méthodes ou modèles ne se départagent pas. Questions rédigées avec l'aide d'une IA,
+  peu relues à la main.
+- La justesse des réponses est notée par un modèle juge, vérifié sur 20 réponses seulement (accord 85 %).
 - Les articles de plus de 512 tokens sont tronqués pour `multilingual-e5-large` et pour le reranker.
 - L'option API envoie la question et les articles retrouvés à un service tiers (Groq).
 - Projet personnel, sans lien avec la DILA ni Légifrance, et sans caractère officiel.
