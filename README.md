@@ -144,10 +144,11 @@ Aucune réponse sans citation valide, pour aucun modèle, avec ou sans seuil.
 **Comment la justesse est jugée.** Le code ne sait pas si « 25 000 euros » est juste. Un modèle juge
 (`openai/gpt-oss-120b` via Groq, prompt `prompts/judge_v1.md`) compare chaque réponse à la réponse de
 référence et la classe correcte, partielle ou fausse. Pour vérifier ce juge, 20 réponses tirées au hasard
-ont été classées à la main sans voir son verdict : **accord de 85 %, kappa de Cohen 0,69** (accord
-substantiel). Les 3 désaccords vont tous dans le même sens : le juge a classé « partielle » des réponses
-jugées correctes à la main. Les taux de réponses correctes ci-dessus sont donc plutôt prudents. Détail :
-`eval/runs/review_20261202-011155.csv`.
+ont été classées à la main sans voir son verdict : **accord de 85 %, kappa de Cohen 0,72** (accord
+substantiel). Sur les 3 désaccords, le juge a classé « partielle » deux réponses fausses à la main (une
+condition inventée, un motif oublié) et une réponse correcte à la main. Il est donc un peu indulgent
+sur les erreurs de fond, et les taux de réponses fausses ci-dessus peuvent être légèrement sous-estimés.
+Détail : `eval/runs/review_20261202-011155.csv`.
 
 Pour reproduire, voir l'aide de `python -m lra.eval.generation --help` : recherche, génération par modèle,
 juge, calibrage, rapport et contrôle humain.
