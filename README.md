@@ -11,8 +11,8 @@ Projet personnel de portfolio (IA générative, RAG, évaluation, industrialisat
 ## État d'avancement
 
 Le projet est **en cours de construction**. Le pipeline complet fonctionne en ligne de commande, de la
-recherche à la réponse citée, et la recherche est évaluée sur un jeu de test. L'évaluation des réponses
-générées, l'API web et la CI restent à faire.
+recherche à la réponse citée, et la recherche comme les réponses générées sont évaluées sur un jeu de
+test. L'API web, le suivi MLflow et la CI restent à faire.
 
 | Jalon | Contenu | État |
 | --- | --- | --- |
@@ -21,7 +21,7 @@ générées, l'API web et la CI restent à faire.
 | 3 | PostgreSQL, recherche par mots-clés | Fait |
 | 4 | Recherche vectorielle (3 modèles), hybride, reranking | Fait |
 | 5 | Génération avec citations et refus, modèle local ou API | Fait, seuil de refus à calibrer |
-| 6 | Jeu de test et évaluation comparative | Recherche évaluée ; réponses générées en cours |
+| 6 | Jeu de test et évaluation comparative | Fait |
 | 7 | API FastAPI, Docker, suivi MLflow | À faire |
 | 8 | Résultats, CI, publication | À faire |
 
@@ -97,6 +97,61 @@ Détail par question et par méthode : `eval/runs/`. Pour reproduire :
 ```bash
 python -m lra.eval.retrieval --split test --methods keyword vector:bge-m3 vector:qwen3-0.6b vector:e5-large hybrid:bge-m3 rerank:bge-m3
 ```
+
+## Résultats : réponses générées
+
+Même partie **test** : 40 questions, dont 26 avec réponse et 14 sans réponse (10 hors sujet, 4 pièges).
+Tous les modèles reçoivent exactement les mêmes 5 articles (hybride + reranking, calculés une seule fois)
+et le même prompt (`prompts/answer_v1.md`). Les modèles locaux tournent via Ollama sur une RTX 3060 Ti,
+seuls sur la carte graphique.
+
+**Sans seuil de refus** (le modèle décide seul de refuser) :
+
+| Modèle | Réponse correcte | Correcte ou partielle | Cite l'article attendu | Refus injustifié | Refus justifié | Bonne décision répondre / refuser | Latence médiane |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| qwen3.8-27b (API Groq) | **0,69** [0,50-0,85] | **0,81** [0,65-0,96] | **0,85** [0,69-0,96] | 0,08 [0,00-0,19] | **1,00** [1,00-1,00] | **0,95** [0,87-1,00] | non mesurée |
+| ministral-3:3b (local) | 0,58 [0,38-0,77] | 0,73 [0,54-0,88] | 0,77 [0,62-0,92] | 0,04 [0,00-0,12] | 0,86 [0,64-1,00] | 0,93 [0,82-1,00] | 1,3 s |
+| qwen3:4b (local) | 0,54 [0,35-0,73] | 0,69 [0,50-0,85] | 0,69 [0,50-0,85] | 0,00 [0,00-0,00] | 0,14 [0,00-0,36] | 0,70 [0,55-0,85] | 1,4 s |
+| qwen3:8b (local) | 0,50 [0,31-0,69] | 0,73 [0,54-0,88] | 0,77 [0,62-0,92] | 0,08 [0,00-0,19] | 0,93 [0,79-1,00] | 0,93 [0,82-1,00] | 1,8 s |
+
+**Avec un seuil de refus de 0,1** sur le score du reranker, choisi sur la partie dev :
+
+| Modèle | Réponse correcte | Refus injustifié | Refus justifié | Bonne décision répondre / refuser |
+| --- | --- | --- | --- | --- |
+| qwen3.8-27b (API Groq) | 0,62 [0,42-0,81] | 0,15 [0,04-0,31] | 1,00 [1,00-1,00] | 0,89 [0,79-0,97] |
+| ministral-3:3b (local) | 0,50 [0,31-0,69] | 0,12 [0,00-0,23] | 0,86 [0,64-1,00] | 0,88 [0,75-0,97] |
+| qwen3:4b (local) | 0,50 [0,31-0,69] | 0,08 [0,00-0,19] | 0,64 [0,43-0,86] | 0,82 [0,70-0,93] |
+| qwen3:8b (local) | 0,46 [0,27-0,65] | 0,15 [0,04-0,31] | 0,93 [0,79-1,00] | 0,88 [0,78-0,97] |
+
+Aucune réponse sans citation valide, pour aucun modèle, avec ou sans seuil.
+
+**Ce qu'on en retient :**
+
+- **Refuser à bon escient dépend surtout du modèle.** qwen3:4b ne refuse presque jamais (0,14) ; les trois
+  autres suivent la consigne de refus (0,86 à 1,00). C'est le seul écart net entre modèles.
+- **Le seuil de refus calibré sur dev ne se généralise pas.** Il aide qwen3:4b (bonnes décisions de 0,70 à
+  0,82) mais dégrade les trois autres modèles, en ajoutant des refus injustifiés. La partie dev ne compte
+  que 20 questions, dont 7 sans réponse, et 0,1 y était à égalité avec 0,2 : trop peu pour fixer un seuil
+  fiable. Hypothèse, à confirmer sur un jeu plus grand : un seuil global ne sert que de filet de sécurité
+  pour un modèle qui refuse mal. Nous ne l'avons pas réajusté après avoir vu ces résultats, pour ne pas
+  régler le système sur le test.
+- **Les écarts de réponses correctes ne sont pas démontrés** : les intervalles de 0,50 à 0,69 se
+  chevauchent largement. Le modèle de 27 milliards de paramètres est en tête sur tous les indicateurs,
+  sans écart significatif sur 26 questions.
+- **La latence Groq n'est pas publiée** pour ce lancement : la mesure incluait les pauses imposées par les
+  limites de débit du plan gratuit. Le code ne mesure plus désormais que la requête utile.
+
+**Comment la justesse est jugée.** Le code ne sait pas si « 25 000 euros » est juste. Un modèle juge
+(`openai/gpt-oss-120b` via Groq, prompt `prompts/judge_v1.md`) compare chaque réponse à la réponse de
+référence et la classe correcte, partielle ou fausse. Pour vérifier ce juge, 20 réponses tirées au hasard
+ont été classées à la main sans voir son verdict : **accord de 85 %, kappa de Cohen 0,72** (accord
+substantiel). Sur les 3 désaccords, le juge a classé « partielle » deux réponses fausses à la main (une
+condition inventée, un motif oublié) et une réponse correcte à la main. Il est donc un peu indulgent
+sur les erreurs de fond, et les taux de réponses fausses ci-dessus peuvent être légèrement sous-estimés.
+Détail : `eval/runs/review_20261202-011155.csv`.
+
+Pour reproduire, voir l'aide de `python -m lra.eval.generation --help` : recherche, génération par modèle,
+juge, calibrage, rapport et contrôle humain.
 
 ## Jeu de test
 
@@ -291,8 +346,9 @@ data/                 données locales, non versionnées
 - Le contrôle des citations vérifie qu'un article cité fait partie des articles fournis, pas qu'il
   appuie réellement la phrase qui le cite.
 - Jeu de test petit (26 questions avec réponse dans la partie test) : les intervalles de confiance sont
-  larges et plusieurs méthodes ne se départagent pas. Questions rédigées avec l'aide d'une IA, peu relues
-  à la main.
+  larges et plusieurs méthodes ou modèles ne se départagent pas. Questions rédigées avec l'aide d'une IA,
+  peu relues à la main.
+- La justesse des réponses est notée par un modèle juge, vérifié sur 20 réponses seulement (accord 85 %).
 - Les articles de plus de 512 tokens sont tronqués pour `multilingual-e5-large` et pour le reranker.
 - L'option API envoie la question et les articles retrouvés à un service tiers (Groq).
 - Projet personnel, sans lien avec la DILA ni Légifrance, et sans caractère officiel.
