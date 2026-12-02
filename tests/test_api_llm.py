@@ -102,3 +102,16 @@ def test_make_llm(monkeypatch):
     llm = make_llm("groq:qwen/qwen3.8-27b")
     assert isinstance(llm, OpenAICompatibleLLM) and llm.model == "qwen/qwen3.8-27b"
     assert isinstance(make_llm("qwen3:4b"), OllamaLLM)
+
+
+def test_latency_excludes_rate_limit_waits():
+    calls = []
+
+    def handler(request):
+        calls.append(1)
+        if len(calls) == 1:
+            return httpx.Response(429, headers={"retry-after": "30"})
+        return httpx.Response(200, json=OK_BODY)
+
+    r = client(handler).chat("sys", "user", ANSWER_SCHEMA)
+    assert r.latency_ms < 1000  # la pause de 30 s (simulée) n'est pas comptée
