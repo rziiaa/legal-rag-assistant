@@ -8,6 +8,7 @@ from lra.eval.generation import (
     calibrate,
     generate,
     judge_rows,
+    normalize_verdict,
     question_outcome,
     read_jsonl,
     summarize_model,
@@ -178,3 +179,11 @@ def test_agreement_and_kappa():
     half = agreement([("correcte", "correcte"), ("correcte", "fausse")])
     assert half["agreement"] == 0.5
     assert agreement([])["n"] == 0
+
+
+def test_normalize_verdict_accepts_free_text():
+    assert normalize_verdict("Correct") == "correcte"
+    assert normalize_verdict("partielle, manque la date") == "partielle"
+    assert normalize_verdict("surement correct, un peu different") == "correcte"
+    assert normalize_verdict("faux") == "fausse"
+    assert normalize_verdict("  ") == ""

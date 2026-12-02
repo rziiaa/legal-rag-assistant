@@ -126,6 +126,7 @@ class OpenAICompatibleLLM:
         self.sleep = sleep
         self.use_schema = True
         self._last_call = 0.0
+        self.last_request_ms = 0.0
         self.client = httpx.Client(
             timeout=timeout, transport=transport, headers={"Authorization": f"Bearer {key}"}
         )
@@ -136,7 +137,10 @@ class OpenAICompatibleLLM:
             if wait > 0:
                 self.sleep(wait)
             self._last_call = time.monotonic()
+            sent = time.perf_counter()
             r = self.client.post(self.url, json=body)
+            # Durée de la seule requête qui a abouti, sans les pauses de débit ni les nouvelles tentatives.
+            self.last_request_ms = (time.perf_counter() - sent) * 1000
             if r.status_code != 429 or attempt == self.max_retries:
                 return r
             retry_after = r.headers.get("retry-after")
@@ -153,7 +157,6 @@ class OpenAICompatibleLLM:
             "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
             "temperature": 0,
         }
-        started = time.perf_counter()
         r = None
         if self.use_schema:
             body["response_format"] = {
@@ -173,7 +176,7 @@ class OpenAICompatibleLLM:
         return LLMResult(
             content=data["choices"][0]["message"]["content"],
             model=self.name,
-            latency_ms=(time.perf_counter() - started) * 1000,
+            latency_ms=self.last_request_ms,
             prompt_tokens=usage.get("prompt_tokens"),
             output_tokens=usage.get("completion_tokens"),
         )

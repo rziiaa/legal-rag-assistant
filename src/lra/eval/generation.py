@@ -380,6 +380,17 @@ def cmd_review(a: argparse.Namespace) -> int:
     return 0
 
 
+def normalize_verdict(text: str) -> str:
+    """'Correct', 'partielle, manque la date'... -> 'correcte' / 'partielle' / 'fausse' ('' si vide)."""
+    s = text.strip().lower()
+    for label in ("partiel", "faux", "fausse", "correct"):
+        if label in s:
+            return {"partiel": "partielle", "faux": "fausse", "fausse": "fausse", "correct": "correcte"}[
+                label
+            ]
+    return s
+
+
 def agreement(pairs: list[tuple[str, str]]) -> dict:
     """Accord brut et kappa de Cohen entre le juge et l'humain."""
     n = len(pairs)
@@ -395,14 +406,12 @@ def agreement(pairs: list[tuple[str, str]]) -> dict:
 def cmd_agreement(a: argparse.Namespace) -> int:
     with a.review.open(encoding="utf-8-sig", newline="") as f:
         rows = list(csv.DictReader(f, delimiter=";"))
-    pairs = [
-        (r["verdict_juge"].strip().lower(), r["verdict_humain"].strip().lower())
-        for r in rows
-        if r["verdict_humain"].strip()
-    ]
+    pairs = [(normalize_verdict(r["verdict_juge"]), normalize_verdict(r["verdict_humain"])) for r in rows]
+    rows = [r for r, (_, h) in zip(rows, pairs, strict=True) if h]
+    pairs = [(j, h) for j, h in pairs if h]
     res = agreement(pairs)
     print(json.dumps(res, indent=2))
-    for (j, h), r in zip(pairs, [r for r in rows if r["verdict_humain"].strip()], strict=True):
+    for (j, h), r in zip(pairs, rows, strict=True):
         if j != h:
             print(f"desaccord {r['id']} ({r['modele']}) : juge={j}, humain={h}")
     return 0
