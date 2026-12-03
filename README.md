@@ -12,8 +12,8 @@ Projet personnel de portfolio (IA générative, RAG, évaluation, industrialisat
 
 Le projet est **en cours de construction**. Le pipeline complet fonctionne en ligne de commande, de la
 recherche à la réponse citée, et la recherche comme les réponses générées sont évaluées sur un jeu de
-test. Une API web (FastAPI) expose la recherche et les réponses citées. Le conteneur Docker de l'API, le
-suivi MLflow et la CI restent à faire.
+test. Une API web (FastAPI), lançable dans Docker, expose la recherche et les réponses citées. Le suivi
+MLflow et la CI restent à faire.
 
 | Jalon | Contenu | État |
 | --- | --- | --- |
@@ -23,7 +23,7 @@ suivi MLflow et la CI restent à faire.
 | 4 | Recherche vectorielle (3 modèles), hybride, reranking | Fait |
 | 5 | Génération avec citations et refus, modèle local ou API | Fait |
 | 6 | Jeu de test et évaluation comparative | Fait |
-| 7 | API FastAPI, Docker, suivi MLflow | En cours : API faite |
+| 7 | API FastAPI, Docker, suivi MLflow | En cours : API et Docker faits |
 | 8 | Résultats, CI, publication | À faire |
 
 Tous les chiffres publiés ici viennent de nos mesures, sur le jeu de test décrit plus bas.
@@ -333,6 +333,31 @@ Réglages, dans `.env` :
 | `LRA_PRICE_INPUT_PER_MTOK`, `LRA_PRICE_OUTPUT_PER_MTOK` | vides | Prix en dollars par million de jetons d'un modèle hébergé, pour estimer le coût |
 | `LRA_PRELOAD_MODELS` | vide | `1` pour charger les modèles au démarrage plutôt qu'à la première question |
 | `OLLAMA_HOST_URL` | `http://127.0.0.1:11434` | Adresse d'Ollama |
+
+### Lancer l'API avec Docker
+
+La base et l'API tournent dans Docker, Ollama reste sur la machine hôte. Le corpus doit déjà être chargé
+dans la base et indexé (sections précédentes).
+
+```bash
+docker compose --profile api up -d --build
+docker compose logs -f api
+```
+
+Sans `--profile api`, `docker compose up -d` ne lance que la base, comme avant. Au premier démarrage, l'API
+télécharge les modèles d'embedding et de reranking (plusieurs Go) dans le volume `models`, puis les garde.
+L'API répond quand le journal affiche `Application startup complete`, sur http://127.0.0.1:8000/docs.
+
+Par défaut, l'image utilise torch en version CPU : plus légère, elle tourne sur toute machine, mais la
+recherche est plus lente. Avec une carte NVIDIA (pilote compatible CUDA 13 ; sous Windows, Docker Desktop
+avec WSL 2) :
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.gpu.yml --profile api up -d --build
+```
+
+Dans le conteneur, la base est jointe par son nom de service (`db:5432`) et Ollama par
+`host.docker.internal:11434`. Les autres réglages (`LRA_LLM`, `GROQ_API_KEY`...) viennent de `.env`.
 
 **Journalisation.** Chaque appel à `/ask` et `/search` est enregistré dans la table `query_log` (question,
 modèle, version du prompt, refus et motif, articles cités, score, temps de recherche, de génération et
