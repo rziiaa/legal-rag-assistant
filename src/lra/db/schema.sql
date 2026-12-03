@@ -56,3 +56,39 @@ CREATE TABLE IF NOT EXISTS article_embedding (
     created_at timestamptz NOT NULL DEFAULT now(),
     PRIMARY KEY (article_id, config)
 );
+
+-- Journal des requêtes de l'API : une ligne par appel à /ask ou /search.
+-- cost_usd : coût estimé à partir des jetons et des prix configurés, 0 pour un modèle local,
+-- NULL si le prix d'un modèle hébergé n'est pas configuré (on n'invente pas de tarif).
+CREATE TABLE IF NOT EXISTS query_log (
+    id                uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    created_at        timestamptz NOT NULL DEFAULT now(),
+    endpoint          text NOT NULL CHECK (endpoint IN ('ask', 'search')),
+    question          text NOT NULL,
+    as_of             date,
+    model             text,
+    prompt_version    text,
+    embedding_config  text NOT NULL,
+    refused           boolean,
+    refusal_reason    text,
+    citations         text[] NOT NULL DEFAULT '{}',
+    invalid_citations text[] NOT NULL DEFAULT '{}',
+    top_score         real,
+    retrieval_ms      real NOT NULL,
+    llm_ms            real,
+    total_ms          real NOT NULL,
+    prompt_tokens     integer,
+    output_tokens     integer,
+    cost_usd          numeric(12, 6)
+);
+
+CREATE INDEX IF NOT EXISTS query_log_created_idx ON query_log (created_at);
+
+-- Retours des utilisateurs sur une réponse : 1 = utile, -1 = pas utile.
+CREATE TABLE IF NOT EXISTS feedback (
+    id         bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    query_id   uuid NOT NULL REFERENCES query_log (id) ON DELETE CASCADE,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    rating     smallint NOT NULL CHECK (rating IN (-1, 1)),
+    comment    text NOT NULL DEFAULT ''
+);
