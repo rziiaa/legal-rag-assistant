@@ -12,7 +12,8 @@ Projet personnel de portfolio (IA générative, RAG, évaluation, industrialisat
 
 Le projet est **en cours de construction**. Le pipeline complet fonctionne en ligne de commande, de la
 recherche à la réponse citée, et la recherche comme les réponses générées sont évaluées sur un jeu de
-test. L'API web, le suivi MLflow et la CI restent à faire.
+test. Une API web (FastAPI) expose la recherche et les réponses citées. Le conteneur Docker de l'API, le
+suivi MLflow et la CI restent à faire.
 
 | Jalon | Contenu | État |
 | --- | --- | --- |
@@ -20,9 +21,9 @@ test. L'API web, le suivi MLflow et la CI restent à faire.
 | 2 | Téléchargement, extraction et découpage du corpus par article, avec versions | Fait |
 | 3 | PostgreSQL, recherche par mots-clés | Fait |
 | 4 | Recherche vectorielle (3 modèles), hybride, reranking | Fait |
-| 5 | Génération avec citations et refus, modèle local ou API | Fait, seuil de refus à calibrer |
+| 5 | Génération avec citations et refus, modèle local ou API | Fait |
 | 6 | Jeu de test et évaluation comparative | Fait |
-| 7 | API FastAPI, Docker, suivi MLflow | À faire |
+| 7 | API FastAPI, Docker, suivi MLflow | En cours : API faite |
 | 8 | Résultats, CI, publication | À faire |
 
 Tous les chiffres publiés ici viennent de nos mesures, sur le jeu de test décrit plus bas.
@@ -300,6 +301,46 @@ python -m lra.generation.answer "Quelle est la durée maximale d'un accord-cadre
 La sortie JSON indique la réponse, les articles cités, les citations invalides, un éventuel refus et son
 motif, la version du prompt, le modèle, la latence et le nombre de tokens.
 
+## API web
+
+L'API sert la même chaîne que la ligne de commande : recherche hybride, reranking, puis génération.
+
+```bash
+python -m pip install -e ".[embed,api]"
+uvicorn lra.api.app:app --host 127.0.0.1 --port 8000
+```
+
+Documentation interactive : http://127.0.0.1:8000/docs
+
+| Route | Rôle |
+| --- | --- |
+| `GET /health` | État de la base, date du corpus, modèles chargés ou non |
+| `POST /search` | Articles les plus pertinents, sans génération : `{"query": "...", "k": 10, "as_of": "2026-11-08"}` |
+| `POST /ask` | Réponse citée ou refus : `{"question": "...", "as_of": "2026-11-08"}` |
+| `POST /feedback` | Retour sur une réponse : `{"query_id": "...", "rating": "up"}` (ou `"down"`, avec `comment` facultatif) |
+| `GET /stats?days=7` | Nombre de questions, taux de refus, latence (médiane et 95e centile), coût, retours |
+
+`as_of` est facultatif : par défaut, la date du corpus. Chaque réponse renvoie un `query_id`, les articles
+cités avec leur lien Légifrance, les passages fournis au modèle, les temps de recherche et de génération,
+et un avertissement rappelant que ce n'est pas un conseil juridique.
+
+Réglages, dans `.env` :
+
+| Variable | Défaut | Rôle |
+| --- | --- | --- |
+| `LRA_LLM` | `ministral-3:3b` | Modèle de génération. Par défaut, le meilleur modèle local au jalon 6 sur le taux de bonnes décisions (0,93). `groq:qwen/qwen3.8-27b` pour l'API Groq |
+| `LRA_REFUSAL_THRESHOLD` | vide | Seuil de refus avant le modèle. Vide par défaut : le seuil calibré (0,1) n'aidait que `qwen3:4b` |
+| `LRA_PRICE_INPUT_PER_MTOK`, `LRA_PRICE_OUTPUT_PER_MTOK` | vides | Prix en dollars par million de jetons d'un modèle hébergé, pour estimer le coût |
+| `LRA_PRELOAD_MODELS` | vide | `1` pour charger les modèles au démarrage plutôt qu'à la première question |
+| `OLLAMA_HOST_URL` | `http://127.0.0.1:11434` | Adresse d'Ollama |
+
+**Journalisation.** Chaque appel à `/ask` et `/search` est enregistré dans la table `query_log` (question,
+modèle, version du prompt, refus et motif, articles cités, score, temps de recherche, de génération et
+total, jetons, coût) et écrit en une ligne JSON sur la sortie standard. Les retours vont dans la table
+`feedback`. Le coût vaut 0 pour un modèle local. Pour un modèle hébergé, il reste vide tant que ses prix ne
+sont pas renseignés : on ne suppose aucun tarif. Les questions posées restent dans la base locale, rien
+n'est envoyé ailleurs, sauf au fournisseur du modèle si l'option API est choisie.
+
 ## Tests
 
 ```bash
@@ -325,6 +366,7 @@ src/lra/db/           schéma PostgreSQL, chargement
 src/lra/embeddings/   configurations des modèles, calcul des vecteurs
 src/lra/retrieval/    mots-clés, vecteurs, hybride, reranking
 src/lra/generation/   prompt, clients LLM (Ollama, API), réponse citée et refus
+src/lra/api/          API FastAPI, journal des requêtes, retours, indicateurs
 src/lra/eval/         métriques, intervalles de confiance, banc d'évaluation
 eval/                 jeu de test (questions.jsonl) et résultats des mesures (runs/)
 tests/                tests ; fixtures/ contient un article réel et un fichier synthétique
