@@ -1,7 +1,7 @@
 services:
   db:
     # Image officielle pgvector, version figée pour la reproductibilité.
-    image: pgvector/pgvector:0.8.2-pg17
+    image: pgvector/pgvector:0.8.7-pg17
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-lra}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-lra}
