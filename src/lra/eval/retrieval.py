@@ -202,7 +202,7 @@ def main() -> int:
     results["per_question"] = per_method
 
     a.out.mkdir(parents=True, exist_ok=True)
-    stamp = dt.datetime.now().strftime("%Y%m%d-%H%M%S")
+    stamp = dt.datetime.now(dt.UTC).astimezone().strftime("%Y%m%d-%H%M%S")
     base_name = a.out / f"retrieval_{stamp}_{a.split}"
     base_name.with_suffix(".json").write_text(
         json.dumps(results, ensure_ascii=False, indent=2), encoding="utf-8"

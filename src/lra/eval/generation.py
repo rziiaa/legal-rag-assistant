@@ -55,7 +55,7 @@ JUDGE_SCHEMA = {
 
 
 def stamp() -> str:
-    return dt.datetime.now().strftime("%Y%m%d-%H%M%S")
+    return dt.datetime.now(dt.UTC).astimezone().strftime("%Y%m%d-%H%M%S")
 
 
 def slug(name: str) -> str:
@@ -338,7 +338,14 @@ def cmd_report(a: argparse.Namespace) -> int:
     questions = {q["id"]: q for q in load_questions(a.questions, "all")}
     by_model = load_answers(a.answers)
     summary = {m: summarize_model(rows, questions, a.split, a.threshold) for m, rows in by_model.items()}
-    meta = {"git_commit": git_commit(), "split": a.split, "threshold": a.threshold}
+    # request_only : la latence ne compte que la requête utile, sans les pauses de débit (correctif du
+    # jalon 6). Les rapports antérieurs n'ont pas ce champ.
+    meta = {
+        "git_commit": git_commit(),
+        "split": a.split,
+        "threshold": a.threshold,
+        "latency_scope": "request_only",
+    }
     md = to_markdown(summary, a.split, a.threshold, meta)
     base = RUNS / f"generation_{stamp()}_{a.split}"
     base.with_suffix(".json").write_text(
