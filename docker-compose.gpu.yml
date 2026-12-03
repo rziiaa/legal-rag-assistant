@@ -1,0 +1,16 @@
+# Variante carte graphique NVIDIA de l'API, à ajouter au fichier principal :
+#   docker compose -f docker-compose.yml -f docker-compose.gpu.yml --profile api up -d --build
+# Demande un pilote compatible CUDA 13 et, sous Windows, Docker Desktop avec WSL 2.
+services:
+  api:
+    build:
+      args:
+        TORCH_INDEX: cu130
+    image: lexcommande-api:gpu
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
