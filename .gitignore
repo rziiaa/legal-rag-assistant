@@ -7,6 +7,8 @@
 data/*
 !data/.gitkeep
 mlruns/
+mlartifacts/
+mlflow.db
 *.parquet
 *.tar.gz
 

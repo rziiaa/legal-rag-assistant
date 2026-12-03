@@ -12,8 +12,8 @@ Projet personnel de portfolio (IA générative, RAG, évaluation, industrialisat
 
 Le projet est **en cours de construction**. Le pipeline complet fonctionne en ligne de commande, de la
 recherche à la réponse citée, et la recherche comme les réponses générées sont évaluées sur un jeu de
-test. Une API web (FastAPI), lançable dans Docker, expose la recherche et les réponses citées. Le suivi
-MLflow et la CI restent à faire.
+test. Une API web (FastAPI), lançable dans Docker, expose la recherche et les réponses citées, et les
+évaluations sont suivies dans MLflow. La CI reste à faire.
 
 | Jalon | Contenu | État |
 | --- | --- | --- |
@@ -23,7 +23,7 @@ MLflow et la CI restent à faire.
 | 4 | Recherche vectorielle (3 modèles), hybride, reranking | Fait |
 | 5 | Génération avec citations et refus, modèle local ou API | Fait |
 | 6 | Jeu de test et évaluation comparative | Fait |
-| 7 | API FastAPI, Docker, suivi MLflow | En cours : API et Docker faits |
+| 7 | API FastAPI, Docker, suivi MLflow | Fait |
 | 8 | Résultats, CI, publication | À faire |
 
 Tous les chiffres publiés ici viennent de nos mesures, sur le jeu de test décrit plus bas.
@@ -366,6 +366,26 @@ total, jetons, coût) et écrit en une ligne JSON sur la sortie standard. Les re
 sont pas renseignés : on ne suppose aucun tarif. Les questions posées restent dans la base locale, rien
 n'est envoyé ailleurs, sauf au fournisseur du modèle si l'option API est choisie.
 
+## Suivi des évaluations (MLflow)
+
+Les fichiers de `eval/runs/` restent la référence. MLflow sert à les comparer dans une interface : un run
+par fichier d'évaluation, un run enfant par méthode de recherche ou par modèle, avec les paramètres
+(méthode, modèle, version du prompt, seuil, commit) et les métriques (hit@k, MRR, réponses correctes,
+refus, bonnes décisions, avec leurs intervalles de confiance).
+
+```bash
+python -m pip install -e ".[track]"
+python -m lra.eval.track
+mlflow server --backend-store-uri sqlite:///mlflow.db
+```
+
+Interface sur http://127.0.0.1:5000, expérience `lexcommande-eval`. Le script ignore les fichiers déjà
+importés : on le relance après chaque nouvelle évaluation. La relecture humaine y figure aussi (accord et
+kappa entre le juge et l'humain). La latence d'un modèle hébergé n'est importée que si elle a été mesurée
+sans les pauses de débit, ce qui n'est pas le cas des premiers résultats Groq.
+
+La base `mlflow.db` et les artefacts (`mlruns/`) restent locaux, hors du dépôt.
+
 ## Tests
 
 ```bash
@@ -392,7 +412,7 @@ src/lra/embeddings/   configurations des modèles, calcul des vecteurs
 src/lra/retrieval/    mots-clés, vecteurs, hybride, reranking
 src/lra/generation/   prompt, clients LLM (Ollama, API), réponse citée et refus
 src/lra/api/          API FastAPI, journal des requêtes, retours, indicateurs
-src/lra/eval/         métriques, intervalles de confiance, banc d'évaluation
+src/lra/eval/         métriques, intervalles de confiance, banc d'évaluation, import dans MLflow
 eval/                 jeu de test (questions.jsonl) et résultats des mesures (runs/)
 tests/                tests ; fixtures/ contient un article réel et un fichier synthétique
 data/                 données locales, non versionnées
