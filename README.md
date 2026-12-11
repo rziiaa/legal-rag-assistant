@@ -29,7 +29,7 @@ test. Une API web (FastAPI), lançable dans Docker, expose la recherche et les r
 | 6 | Jeu de test et évaluation comparative | Fait |
 | 7 | API FastAPI, Docker, suivi MLflow | Fait |
 | 7 bis | Interface web | Fait |
-| 8 | Résultats, CI, publication | En cours : CI faite |
+| 8 | Résultats, CI, publication | En cours : CI et vérification PISTE faites |
 
 Tous les chiffres publiés ici viennent de nos mesures, sur le jeu de test décrit plus bas.
 
@@ -400,6 +400,29 @@ sans les pauses de débit, ce qui n'est pas le cas des premiers résultats Groq.
 
 La base `mlflow.db` et les artefacts (`mlruns/`) restent locaux, hors du dépôt.
 
+## Vérifier le corpus contre Légifrance (PISTE)
+
+L'archive LEGI reste la source de vérité. Ce contrôle tire au hasard des articles applicables à la date du
+corpus et les compare à l'API Légifrance du portail PISTE (`consult/getArticle`) : même numéro, même
+texte (après normalisation des espaces), et article modifié ou non depuis l'instantané. Il détecte une
+erreur de parsing ou un texte devenu périmé.
+
+Il faut une application PISTE abonnée à l'API Légifrance, conditions d'utilisation acceptées, et ses
+identifiants dans `.env` (`PISTE_CLIENT_ID`, `PISTE_CLIENT_SECRET`, jamais affichés ni écrits).
+
+```bash
+python -m lra.verify.piste --sample 30
+```
+
+`--sandbox` utilise le bac à sable de PISTE, `--seed` change l'échantillon. Rapport :
+`eval/runs/piste_check_<horodatage>.json` et `.md`.
+
+**Résultat** (30 articles, graine 20261108, le 11 décembre 2026) : 23 textes identiques et 7 quasi
+identiques, aucun différent ; 30 numéros identiques ; aucun article modifié depuis l'instantané du
+8 novembre 2026. Les 7 écarts sont tous une espace que Légifrance ajoute après un renvoi à un autre article
+(`R. 2193-12 ,` au lieu de `R. 2193-12,`) : aucun mot ne diffère. Rapport :
+`eval/runs/piste_check_20261211-014038.json`.
+
 ## Tests
 
 ```bash
@@ -431,7 +454,8 @@ src/lra/db/           schéma PostgreSQL, chargement
 src/lra/embeddings/   configurations des modèles, calcul des vecteurs
 src/lra/retrieval/    mots-clés, vecteurs, hybride, reranking
 src/lra/generation/   prompt, clients LLM (Ollama, API), réponse citée et refus
-src/lra/api/          API FastAPI, journal des requêtes, retours, indicateurs
+src/lra/api/          API FastAPI, journal des requêtes, retours, indicateurs, interface web
+src/lra/verify/       vérification d'un échantillon contre l'API Légifrance (PISTE)
 src/lra/eval/         métriques, intervalles de confiance, banc d'évaluation, import dans MLflow
 eval/                 jeu de test (questions.jsonl) et résultats des mesures (runs/)
 tests/                tests ; fixtures/ contient un article réel et un fichier synthétique
