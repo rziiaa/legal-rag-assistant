@@ -1,5 +1,7 @@
 # LexCommande : assistant RAG sur le Code de la commande publique
 
+[![CI](https://github.com/rziiaa/legal-rag-assistant/actions/workflows/ci.yml/badge.svg?branch=dev)](https://github.com/rziiaa/legal-rag-assistant/actions/workflows/ci.yml)
+
 LexCommande répond aux questions sur le **Code de la commande publique** en citant les articles qui
 justifient chaque réponse, et **refuse de répondre** quand il ne trouve pas de source suffisante.
 
@@ -27,7 +29,7 @@ test. Une API web (FastAPI), lançable dans Docker, expose la recherche et les r
 | 6 | Jeu de test et évaluation comparative | Fait |
 | 7 | API FastAPI, Docker, suivi MLflow | Fait |
 | 7 bis | Interface web | Fait |
-| 8 | Résultats, CI, publication | À faire |
+| 8 | Résultats, CI, publication | En cours : CI faite |
 
 Tous les chiffres publiés ici viennent de nos mesures, sur le jeu de test décrit plus bas.
 
@@ -408,10 +410,16 @@ Les tests d'intégration demandent une base jetable, jamais la base de travail :
 
 ```bash
 docker compose exec db createdb -U lra lra_test
-LRA_TEST_DATABASE_URL=postgresql://lra:lra@127.0.0.1:5432/lra_test python -m pytest -q
+LRA_TEST_DATABASE_URL="postgresql://lra:lra@127.0.0.1:5432/lra_test?connect_timeout=5" python -m pytest -q
 ```
 
-Sous PowerShell : `$env:LRA_TEST_DATABASE_URL = "..."` puis `pytest`.
+Sous PowerShell : `$env:LRA_TEST_DATABASE_URL = "..."` puis `pytest`. `connect_timeout=5` fait échouer les
+tests en 5 secondes si la base n'est pas démarrée, au lieu de les laisser bloqués.
+
+**Intégration continue.** À chaque push sur `dev` ou `main` et à chaque pull request, GitHub Actions lance
+le lint (`ruff check`, `ruff format --check`) et toute la suite de tests, tests d'intégration compris, sur
+une base PostgreSQL + pgvector jetable (`.github/workflows/ci.yml`). Les modèles ne sont pas installés :
+les tests utilisent des encodeurs, rerankers et LLM factices.
 
 ## Organisation du dépôt
 

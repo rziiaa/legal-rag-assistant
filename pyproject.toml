@@ -14,7 +14,8 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-dev = ["pytest>=8", "ruff>=0.5"]
+# ruff figé : la même version en local et dans la CI, sinon les règles peuvent différer.
+dev = ["pytest>=8", "ruff==0.16.9"]
 # torch s'installe à part, selon la machine (carte graphique ou non) : voir README.
 embed = ["sentence-transformers>=3"]
 api = ["fastapi>=0.115", "uvicorn[standard]>=0.30"]
@@ -34,3 +35,8 @@ src = ["src", "tests"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["src"]
+# Avertissements internes à des dépendances (MLflow, Starlette), sans rapport avec notre code.
+filterwarnings = [
+    "ignore:.*noload.*:DeprecationWarning:mlflow",
+    "ignore:Using `httpx` with `starlette.testclient` is deprecated",
+]
