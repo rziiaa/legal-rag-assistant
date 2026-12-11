@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "legal-rag-assistant"
-version = "0.1.0"
+version = "1.0.0"
 description = "LexCommande : assistant RAG sur le Code de la commande publique, avec citations et refus explicite."
 requires-python = ">=3.11"
 dependencies = [
@@ -14,15 +14,19 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-dev = ["pytest>=8", "ruff>=0.5"]
+# ruff figé : la même version en local et dans la CI, sinon les règles peuvent différer.
+dev = ["pytest>=8", "ruff==0.16.9"]
 # torch s'installe à part, selon la machine (carte graphique ou non) : voir README.
 embed = ["sentence-transformers>=3"]
+api = ["fastapi>=0.115", "uvicorn[standard]>=0.30"]
+track = ["mlflow>=3"]
 
 [tool.setuptools.packages.find]
 where = ["src"]
 
 [tool.setuptools.package-data]
 "lra.db" = ["*.sql"]
+"lra.api" = ["static/*.html"]
 
 [tool.ruff]
 line-length = 110
@@ -31,3 +35,8 @@ src = ["src", "tests"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["src"]
+# Avertissements internes à des dépendances (MLflow, Starlette), sans rapport avec notre code.
+filterwarnings = [
+    "ignore:.*noload.*:DeprecationWarning:mlflow",
+    "ignore:Using `httpx` with `starlette.testclient` is deprecated",
+]

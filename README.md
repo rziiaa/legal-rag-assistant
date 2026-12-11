@@ -1,5 +1,7 @@
 # LexCommande : assistant RAG sur le Code de la commande publique
 
+[![CI](https://github.com/rziiaa/legal-rag-assistant/actions/workflows/ci.yml/badge.svg?branch=dev)](https://github.com/rziiaa/legal-rag-assistant/actions/workflows/ci.yml)
+
 LexCommande répond aux questions sur le **Code de la commande publique** en citant les articles qui
 justifient chaque réponse, et **refuse de répondre** quand il ne trouve pas de source suffisante.
 
@@ -8,11 +10,15 @@ justifient chaque réponse, et **refuse de répondre** quand il ne trouve pas de
 
 Projet personnel de portfolio (IA générative, RAG, évaluation, industrialisation).
 
+![Démonstration : une question avec sa réponse citée, puis une question hors sujet refusée](docs/demo.gif)
+
 ## État d'avancement
 
-Le projet est **en cours de construction**. Le pipeline complet fonctionne en ligne de commande, de la
-recherche à la réponse citée, et la recherche comme les réponses générées sont évaluées sur un jeu de
-test. L'API web, le suivi MLflow et la CI restent à faire.
+Version 1.0. La chaîne complète fonctionne, de l'archive officielle à la réponse citée : en ligne de
+commande, par une API web (FastAPI) lançable dans Docker et par une interface web. La recherche et les
+réponses générées sont évaluées sur un jeu de test, les évaluations sont suivies dans MLflow, un
+échantillon du corpus est vérifié contre l'API Légifrance, et la CI lance le lint et les tests à chaque
+modification.
 
 | Jalon | Contenu | État |
 | --- | --- | --- |
@@ -20,10 +26,11 @@ test. L'API web, le suivi MLflow et la CI restent à faire.
 | 2 | Téléchargement, extraction et découpage du corpus par article, avec versions | Fait |
 | 3 | PostgreSQL, recherche par mots-clés | Fait |
 | 4 | Recherche vectorielle (3 modèles), hybride, reranking | Fait |
-| 5 | Génération avec citations et refus, modèle local ou API | Fait, seuil de refus à calibrer |
+| 5 | Génération avec citations et refus, modèle local ou API | Fait |
 | 6 | Jeu de test et évaluation comparative | Fait |
-| 7 | API FastAPI, Docker, suivi MLflow | À faire |
-| 8 | Résultats, CI, publication | À faire |
+| 7 | API FastAPI, Docker, suivi MLflow | Fait |
+| 7 bis | Interface web | Fait |
+| 8 | CI, vérification PISTE, publication | Fait (v1.0.0) |
 
 Tous les chiffres publiés ici viennent de nos mesures, sur le jeu de test décrit plus bas.
 
@@ -52,8 +59,11 @@ s'applique à une date `d` si `date_debut <= d < date_fin`, sauf les versions «
 | Vecteurs | `BAAI/bge-m3`, `Qwen/Qwen3-Embedding-0.6B`, `intfloat/multilingual-e5-large` | Recherche exacte (cosinus), sans index approximatif |
 | Hybride | Reciprocal Rank Fusion (k = 60) | Fusion par rangs, pas par scores |
 | Reranking | `BAAI/bge-reranker-v2-m3` sur les 30 meilleurs candidats | Score ramené entre 0 et 1 |
-| Génération | Local via Ollama (`qwen3:4b`, `ministral-3:3b`) ou API Groq | Sortie JSON imposée par schéma |
+| Génération | Local via Ollama (`ministral-3:3b` par défaut, `qwen3:4b`, `qwen3:8b`) ou API Groq | Sortie JSON imposée par schéma |
 | Contrôle | Code Python, pas le modèle | Un article cité absent des passages fournis est invalide |
+| Service | FastAPI, interface web, Docker (CPU ou GPU) | Journal des requêtes et des retours dans PostgreSQL |
+| Suivi | MLflow (base SQLite locale) | Import des fichiers de résultats, qui restent la référence |
+| Qualité | pytest, ruff, GitHub Actions | Tests d'intégration sur une base pgvector jetable |
 
 **Pourquoi PostgreSQL + pgvector plutôt qu'une base vectorielle dédiée.** Le corpus compte 2 433
 versions d'articles : la recherche exacte sur tous les vecteurs prend moins de 30 ms, sans index
@@ -300,6 +310,123 @@ python -m lra.generation.answer "Quelle est la durée maximale d'un accord-cadre
 La sortie JSON indique la réponse, les articles cités, les citations invalides, un éventuel refus et son
 motif, la version du prompt, le modèle, la latence et le nombre de tokens.
 
+## API web
+
+L'API sert la même chaîne que la ligne de commande : recherche hybride, reranking, puis génération.
+
+```bash
+python -m pip install -e ".[embed,api]"
+uvicorn lra.api.app:app --host 127.0.0.1 --port 8000
+```
+
+Interface web : http://127.0.0.1:8000. Documentation interactive : http://127.0.0.1:8000/docs
+
+| Route | Rôle |
+| --- | --- |
+| `GET /` | Interface web |
+| `GET /health` | État de la base, date du corpus, modèles chargés ou non |
+| `POST /search` | Articles les plus pertinents, sans génération : `{"query": "...", "k": 10, "as_of": "2026-11-08"}` |
+| `POST /ask` | Réponse citée ou refus : `{"question": "...", "as_of": "2026-11-08"}` |
+| `POST /feedback` | Retour sur une réponse : `{"query_id": "...", "rating": "up"}` (ou `"down"`, avec `comment` facultatif) |
+| `GET /stats?days=7` | Nombre de questions, taux de refus, latence (médiane et 95e centile), coût, retours |
+
+`as_of` est facultatif : par défaut, la date du corpus. Chaque réponse renvoie un `query_id`, les articles
+cités avec leur lien Légifrance, les passages fournis au modèle, les temps de recherche et de génération,
+et un avertissement rappelant que ce n'est pas un conseil juridique.
+
+Réglages, dans `.env` :
+
+| Variable | Défaut | Rôle |
+| --- | --- | --- |
+| `LRA_LLM` | `ministral-3:3b` | Modèle de génération. Par défaut, le meilleur modèle local au jalon 6 sur le taux de bonnes décisions (0,93). `groq:qwen/qwen3.8-27b` pour l'API Groq |
+| `LRA_REFUSAL_THRESHOLD` | vide | Seuil de refus avant le modèle. Vide par défaut : le seuil calibré (0,1) n'aidait que `qwen3:4b` |
+| `LRA_PRICE_INPUT_PER_MTOK`, `LRA_PRICE_OUTPUT_PER_MTOK` | vides | Prix en dollars par million de jetons d'un modèle hébergé, pour estimer le coût |
+| `LRA_PRELOAD_MODELS` | vide | `1` pour charger les modèles au démarrage plutôt qu'à la première question |
+| `OLLAMA_HOST_URL` | `http://127.0.0.1:11434` | Adresse d'Ollama |
+
+### Lancer l'API avec Docker
+
+La base et l'API tournent dans Docker, Ollama reste sur la machine hôte. Le corpus doit déjà être chargé
+dans la base et indexé (sections précédentes).
+
+```bash
+docker compose --profile api up -d --build
+docker compose logs -f api
+```
+
+Sans `--profile api`, `docker compose up -d` ne lance que la base, comme avant. Au premier démarrage, l'API
+télécharge les modèles d'embedding et de reranking (plusieurs Go) dans le volume `models`, puis les garde.
+L'API répond quand le journal affiche `Application startup complete`, sur http://127.0.0.1:8000/docs.
+
+Par défaut, l'image utilise torch en version CPU : plus légère, elle tourne sur toute machine, mais la
+recherche est plus lente. Avec une carte NVIDIA (pilote compatible CUDA 13 ; sous Windows, Docker Desktop
+avec WSL 2) :
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.gpu.yml --profile api up -d --build
+```
+
+Dans le conteneur, la base est jointe par son nom de service (`db:5432`) et Ollama par
+`host.docker.internal:11434`. Les autres réglages (`LRA_LLM`, `GROQ_API_KEY`...) viennent de `.env`.
+
+### Interface web
+
+Une seule page HTML, servie par l'API, sans framework ni dépendance : on pose une question (avec une date
+d'applicabilité facultative) et on obtient la réponse, les articles cités avec leur lien Légifrance, les
+passages consultés, les temps de recherche et de génération, et des boutons utile / pas utile qui
+alimentent `/feedback`. Un refus est affiché comme tel, avec son motif. Les textes du modèle sont insérés
+comme du texte, jamais comme du HTML. La page suit le thème clair ou sombre du système.
+
+**Journalisation.** Chaque appel à `/ask` et `/search` est enregistré dans la table `query_log` (question,
+modèle, version du prompt, refus et motif, articles cités, score, temps de recherche, de génération et
+total, jetons, coût) et écrit en une ligne JSON sur la sortie standard. Les retours vont dans la table
+`feedback`. Le coût vaut 0 pour un modèle local. Pour un modèle hébergé, il reste vide tant que ses prix ne
+sont pas renseignés : on ne suppose aucun tarif. Les questions posées restent dans la base locale, rien
+n'est envoyé ailleurs, sauf au fournisseur du modèle si l'option API est choisie.
+
+## Suivi des évaluations (MLflow)
+
+Les fichiers de `eval/runs/` restent la référence. MLflow sert à les comparer dans une interface : un run
+par fichier d'évaluation, un run enfant par méthode de recherche ou par modèle, avec les paramètres
+(méthode, modèle, version du prompt, seuil, commit) et les métriques (hit@k, MRR, réponses correctes,
+refus, bonnes décisions, avec leurs intervalles de confiance).
+
+```bash
+python -m pip install -e ".[track]"
+python -m lra.eval.track
+mlflow server --backend-store-uri sqlite:///mlflow.db
+```
+
+Interface sur http://127.0.0.1:5000, expérience `lexcommande-eval`. Le script ignore les fichiers déjà
+importés : on le relance après chaque nouvelle évaluation. La relecture humaine y figure aussi (accord et
+kappa entre le juge et l'humain). La latence d'un modèle hébergé n'est importée que si elle a été mesurée
+sans les pauses de débit, ce qui n'est pas le cas des premiers résultats Groq.
+
+La base `mlflow.db` et les artefacts (`mlruns/`) restent locaux, hors du dépôt.
+
+## Vérifier le corpus contre Légifrance (PISTE)
+
+L'archive LEGI reste la source de vérité. Ce contrôle tire au hasard des articles applicables à la date du
+corpus et les compare à l'API Légifrance du portail PISTE (`consult/getArticle`) : même numéro, même
+texte (après normalisation des espaces), et article modifié ou non depuis l'instantané. Il détecte une
+erreur de parsing ou un texte devenu périmé.
+
+Il faut une application PISTE abonnée à l'API Légifrance, conditions d'utilisation acceptées, et ses
+identifiants dans `.env` (`PISTE_CLIENT_ID`, `PISTE_CLIENT_SECRET`, jamais affichés ni écrits).
+
+```bash
+python -m lra.verify.piste --sample 30
+```
+
+`--sandbox` utilise le bac à sable de PISTE, `--seed` change l'échantillon. Rapport :
+`eval/runs/piste_check_<horodatage>.json` et `.md`.
+
+**Résultat** (30 articles, graine 20261108, le 11 décembre 2026) : 23 textes identiques et 7 quasi
+identiques, aucun différent ; 30 numéros identiques ; aucun article modifié depuis l'instantané du
+8 novembre 2026. Les 7 écarts sont tous une espace que Légifrance ajoute après un renvoi à un autre article
+(`R. 2193-12 ,` au lieu de `R. 2193-12,`) : aucun mot ne diffère. Rapport :
+`eval/runs/piste_check_20261211-014038.json`.
+
 ## Tests
 
 ```bash
@@ -310,10 +437,16 @@ Les tests d'intégration demandent une base jetable, jamais la base de travail :
 
 ```bash
 docker compose exec db createdb -U lra lra_test
-LRA_TEST_DATABASE_URL=postgresql://lra:lra@127.0.0.1:5432/lra_test python -m pytest -q
+LRA_TEST_DATABASE_URL="postgresql://lra:lra@127.0.0.1:5432/lra_test?connect_timeout=5" python -m pytest -q
 ```
 
-Sous PowerShell : `$env:LRA_TEST_DATABASE_URL = "..."` puis `pytest`.
+Sous PowerShell : `$env:LRA_TEST_DATABASE_URL = "..."` puis `pytest`. `connect_timeout=5` fait échouer les
+tests en 5 secondes si la base n'est pas démarrée, au lieu de les laisser bloqués.
+
+**Intégration continue.** À chaque push sur `dev` ou `main` et à chaque pull request, GitHub Actions lance
+le lint (`ruff check`, `ruff format --check`) et toute la suite de tests, tests d'intégration compris, sur
+une base PostgreSQL + pgvector jetable (`.github/workflows/ci.yml`). Les modèles ne sont pas installés :
+les tests utilisent des encodeurs, rerankers et LLM factices.
 
 ## Organisation du dépôt
 
@@ -325,7 +458,9 @@ src/lra/db/           schéma PostgreSQL, chargement
 src/lra/embeddings/   configurations des modèles, calcul des vecteurs
 src/lra/retrieval/    mots-clés, vecteurs, hybride, reranking
 src/lra/generation/   prompt, clients LLM (Ollama, API), réponse citée et refus
-src/lra/eval/         métriques, intervalles de confiance, banc d'évaluation
+src/lra/api/          API FastAPI, journal des requêtes, retours, indicateurs, interface web
+src/lra/verify/       vérification d'un échantillon contre l'API Légifrance (PISTE)
+src/lra/eval/         métriques, intervalles de confiance, banc d'évaluation, import dans MLflow
 eval/                 jeu de test (questions.jsonl) et résultats des mesures (runs/)
 tests/                tests ; fixtures/ contient un article réel et un fichier synthétique
 data/                 données locales, non versionnées
@@ -336,19 +471,21 @@ data/                 données locales, non versionnées
 - Une branche par sujet, créée depuis `dev` : `feat/...`, `fix/...`, `docs/...`, `test/...`, `chore/...`.
 - Messages de commit au format `type: description` (ex. `feat: add keyword search`).
 - Pull request vers `dev` ; `main` correspond aux versions publiées.
-- Les tests doivent passer (`pytest`), ainsi que le linter (`ruff check src tests scripts`).
+- Les tests doivent passer (`pytest`), ainsi que le linter et le formatage (`ruff check .`, `ruff format --check .`) ;
+  la CI le vérifie sur chaque pull request.
 
 ## Limites
 
 - Périmètre : Code de la commande publique (parties législative et réglementaire, annexes), sans les
   textes liés (CCAG, arrêtés).
 - Le corpus est figé à la date de l'archive téléchargée ; les modifications ultérieures n'y sont pas.
+  `python -m lra.verify.piste` permet de vérifier un échantillon contre la version en ligne.
 - Le contrôle des citations vérifie qu'un article cité fait partie des articles fournis, pas qu'il
   appuie réellement la phrase qui le cite.
 - Jeu de test petit (26 questions avec réponse dans la partie test) : les intervalles de confiance sont
   larges et plusieurs méthodes ou modèles ne se départagent pas. Questions rédigées avec l'aide d'une IA,
   peu relues à la main.
-- La justesse des réponses est notée par un modèle juge, vérifié sur 20 réponses seulement (accord 85 %).
+- La justesse des réponses est notée par un modèle juge, vérifié sur 20 réponses seulement (accord 85 %, kappa 0,72).
 - Les articles de plus de 512 tokens sont tronqués pour `multilingual-e5-large` et pour le reranker.
 - L'option API envoie la question et les articles retrouvés à un service tiers (Groq).
 - Projet personnel, sans lien avec la DILA ni Légifrance, et sans caractère officiel.
