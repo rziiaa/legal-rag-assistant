@@ -174,6 +174,12 @@ def run(client: PisteClient, articles: list[dict]) -> list[Check]:
     for local in articles:
         try:
             article = client.get_article(local["id"])
+        except httpx.HTTPStatusError as exc:
+            # Le code HTTP suffit à diagnostiquer (403 : API non souscrite ou CGU non acceptées).
+            checks.append(
+                Check(local["id"], local["num"], "erreur", detail=f"HTTP {exc.response.status_code}")
+            )
+            continue
         except (httpx.HTTPError, RuntimeError, ValueError, KeyError) as exc:
             checks.append(Check(local["id"], local["num"], "erreur", detail=type(exc).__name__))
             continue
@@ -259,7 +265,7 @@ def main() -> int:
     client = PisteClient(client_id, secret, env)
     report = Report(as_of, env, a.seed, git_commit())
     for i, check in enumerate(run(client, articles), 1):
-        print(f"[{i}/{len(articles)}] {check.num:<12} {check.status}")
+        print(f"[{i}/{len(articles)}] {check.num:<12} {check.status} {check.detail}".rstrip())
         report.checks.append(check)
 
     a.out.mkdir(parents=True, exist_ok=True)
