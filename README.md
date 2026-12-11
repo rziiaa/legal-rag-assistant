@@ -8,6 +8,8 @@ justifient chaque réponse, et **refuse de répondre** quand il ne trouve pas de
 
 Projet personnel de portfolio (IA générative, RAG, évaluation, industrialisation).
 
+![Démonstration : une question avec sa réponse citée, puis une question hors sujet refusée](docs/demo.gif)
+
 ## État d'avancement
 
 Le projet est **en cours de construction**. Le pipeline complet fonctionne en ligne de commande, de la
