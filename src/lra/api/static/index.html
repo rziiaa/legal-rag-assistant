@@ -1,0 +1,324 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LexCommande</title>
+<style>
+  :root {
+    --bg: #f7f6f3; --card: #ffffff; --text: #1d1d1b; --muted: #6b6a66; --line: #e3e1db;
+    --accent: #1f4e8c; --accent-soft: #e7eef8; --warn: #8a5a00; --warn-soft: #fdf3dc;
+    --bad: #9b2c2c; --bad-soft: #fbeaea; --ok: #2f6b3a;
+    --radius: 10px; --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #151514; --card: #1e1e1c; --text: #ecebe7; --muted: #a09e98; --line: #33322f;
+      --accent: #8ab4f0; --accent-soft: #1f2a3a; --warn: #f0c36a; --warn-soft: #3a2f17;
+      --bad: #f0a0a0; --bad-soft: #3a1f1f; --ok: #8fd19e;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text);
+    font: 16px/1.55 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  }
+  main { max-width: 780px; margin: 0 auto; padding: 32px 20px 64px; }
+  header h1 { margin: 0; font-size: 1.6rem; letter-spacing: -0.01em; }
+  header p { margin: 4px 0 0; color: var(--muted); }
+  .status { margin-top: 10px; font-size: 0.85rem; color: var(--muted); }
+  .status.down { color: var(--bad); }
+  .notice {
+    margin: 20px 0; padding: 10px 14px; border-radius: var(--radius);
+    background: var(--accent-soft); font-size: 0.9rem;
+  }
+  .card {
+    background: var(--card); border: 1px solid var(--line); border-radius: var(--radius);
+    padding: 18px; margin-top: 16px;
+  }
+  label { display: block; font-weight: 600; margin-bottom: 6px; }
+  textarea, input[type="date"] {
+    width: 100%; font: inherit; color: inherit; background: var(--bg);
+    border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px;
+  }
+  textarea { min-height: 90px; resize: vertical; }
+  textarea:focus, input:focus, button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+  .row { display: flex; gap: 12px; align-items: end; flex-wrap: wrap; margin-top: 12px; }
+  .row > div { flex: 1 1 200px; }
+  .hint { font-size: 0.8rem; color: var(--muted); margin-top: 4px; }
+  button {
+    font: inherit; cursor: pointer; border-radius: 8px; border: 1px solid var(--line);
+    background: var(--card); color: inherit; padding: 9px 14px;
+  }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+  @media (prefers-color-scheme: dark) { button.primary { color: #10141a; } }
+  button:disabled { opacity: 0.55; cursor: default; }
+  .examples { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+  .examples button { font-size: 0.85rem; padding: 5px 10px; border-radius: 999px; }
+  .answer { white-space: pre-wrap; margin: 0; }
+  .refusal { background: var(--warn-soft); border-color: transparent; }
+  .refusal h2 { color: var(--warn); }
+  .error { background: var(--bad-soft); border-color: transparent; color: var(--bad); }
+  h2 { font-size: 1.05rem; margin: 0 0 10px; }
+  h3 { font-size: 0.95rem; margin: 18px 0 8px; }
+  ul.citations { margin: 0; padding-left: 20px; }
+  ul.citations li { margin: 4px 0; }
+  .path { color: var(--muted); font-size: 0.85rem; }
+  a { color: var(--accent); }
+  .alert { margin-top: 12px; padding: 8px 12px; border-radius: 8px; background: var(--bad-soft); color: var(--bad); font-size: 0.9rem; }
+  details { margin-top: 14px; }
+  summary { cursor: pointer; font-weight: 600; }
+  .source { border-top: 1px solid var(--line); padding: 10px 0; }
+  .source:first-of-type { border-top: 0; }
+  .source p { margin: 4px 0 0; font-size: 0.9rem; }
+  .meta { margin-top: 16px; font-size: 0.8rem; color: var(--muted); font-family: var(--mono); }
+  .feedback { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 16px; }
+  .feedback button[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-soft); }
+  .feedback textarea { min-height: 50px; margin-top: 8px; }
+  .thanks { color: var(--ok); font-size: 0.9rem; }
+  .spinner {
+    display: inline-block; width: 14px; height: 14px; border: 2px solid currentColor;
+    border-right-color: transparent; border-radius: 50%; animation: spin 0.8s linear infinite;
+    vertical-align: -2px; margin-right: 6px;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  footer { margin-top: 32px; font-size: 0.8rem; color: var(--muted); }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>LexCommande</h1>
+    <p>Questions sur le Code de la commande publique, réponses citées ou refus explicite.</p>
+    <div id="status" class="status" role="status">Connexion à l'API...</div>
+  </header>
+
+  <div class="notice">
+    Information, pas un conseil juridique. Les textes évoluent : vérifiez toujours l'article sur Légifrance.
+  </div>
+
+  <form id="ask-form" class="card">
+    <label for="question">Votre question</label>
+    <textarea id="question" name="question" maxlength="1000" required
+      placeholder="Exemple : quelle est la durée maximale d'un accord-cadre ?"></textarea>
+    <div class="examples" aria-label="Exemples de questions">
+      <button type="button" data-q="Quelle est la durée maximale d'un accord-cadre pour un pouvoir adjudicateur ?">Durée d'un accord-cadre</button>
+      <button type="button" data-q="Est-ce que l'administration est obligée de verser une avance à l'entreprise qui exécute le marché ?">Avance au titulaire</button>
+      <button type="button" data-q="Une commune peut-elle réserver un marché à des entreprises qui emploient des personnes handicapées ?">Marché réservé</button>
+      <button type="button" data-q="Comment déclarer mes revenus aux impôts ?">Hors sujet (refus attendu)</button>
+    </div>
+    <div class="row">
+      <div>
+        <label for="as-of">Droit applicable au</label>
+        <input type="date" id="as-of" name="as_of">
+        <div class="hint" id="as-of-hint">Vide : date du corpus.</div>
+      </div>
+      <div style="flex: 0 0 auto">
+        <button type="submit" class="primary" id="submit">Poser la question</button>
+      </div>
+    </div>
+    <div class="hint">Ctrl + Entrée pour envoyer. La première question peut prendre du temps, le temps de charger les modèles.</div>
+  </form>
+
+  <section id="result" aria-live="polite"></section>
+
+  <footer>
+    Textes : archive LEGI de la DILA, Licence Ouverte 2.0. Projet indépendant, sans lien avec la DILA ni Légifrance.
+    <a href="/docs">Documentation de l'API</a>
+  </footer>
+</main>
+
+<script>
+"use strict";
+
+const REFUSAL_REASONS = {
+  aucun_passage: "Aucun article applicable n'a été trouvé pour cette question.",
+  score_insuffisant: "Les articles trouvés ne sont pas assez proches de la question.",
+  sortie_invalide: "Le modèle n'a pas produit de réponse exploitable.",
+};
+
+const $ = (id) => document.getElementById(id);
+
+function el(tag, attrs = {}, ...children) {
+  const node = document.createElement(tag);
+  for (const [key, value] of Object.entries(attrs)) {
+    if (key === "class") node.className = value;
+    else if (key === "text") node.textContent = value;
+    else node.setAttribute(key, value);
+  }
+  for (const child of children) {
+    if (child == null) continue;
+    node.append(child instanceof Node ? child : document.createTextNode(String(child)));
+  }
+  return node;
+}
+
+function frenchDate(iso) {
+  if (!iso) return "";
+  const [y, m, d] = iso.split("-").map(Number);
+  return new Date(y, m - 1, d).toLocaleDateString("fr-FR", { day: "numeric", month: "long", year: "numeric" });
+}
+
+function link(url, label) {
+  return el("a", { href: url, target: "_blank", rel: "noopener noreferrer", text: label });
+}
+
+async function api(path, options = {}) {
+  const res = await fetch(path, { headers: { "Content-Type": "application/json" }, ...options });
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    const detail = typeof body.detail === "string" ? body.detail : `erreur ${res.status}`;
+    throw new Error(detail);
+  }
+  return body;
+}
+
+async function loadStatus() {
+  const status = $("status");
+  try {
+    const h = await api("/health");
+    status.className = "status";
+    status.textContent =
+      `Corpus du ${frenchDate(h.corpus_date)} · modèle ${h.llm} · ` +
+      (h.models_loaded ? "modèles chargés" : "modèles chargés à la première question");
+    $("as-of-hint").textContent = `Vide : ${frenchDate(h.corpus_date)}, date du corpus.`;
+  } catch (err) {
+    status.className = "status down";
+    status.textContent = `API indisponible : ${err.message}`;
+  }
+}
+
+function renderFeedback(queryId) {
+  const box = el("div");
+  const up = el("button", { type: "button", "aria-pressed": "false", text: "👍 Utile" });
+  const down = el("button", { type: "button", "aria-pressed": "false", text: "👎 Pas utile" });
+  const comment = el("textarea", { maxlength: "2000", placeholder: "Un commentaire ? (facultatif)", hidden: "" });
+  const send = el("button", { type: "button", hidden: "", text: "Envoyer" });
+  const msg = el("span", { class: "thanks", role: "status" });
+  let rating = null;
+
+  function choose(value) {
+    rating = value;
+    up.setAttribute("aria-pressed", String(value === "up"));
+    down.setAttribute("aria-pressed", String(value === "down"));
+    comment.hidden = false;
+    send.hidden = false;
+  }
+  up.addEventListener("click", () => choose("up"));
+  down.addEventListener("click", () => choose("down"));
+  send.addEventListener("click", async () => {
+    send.disabled = true;
+    try {
+      await api("/feedback", {
+        method: "POST",
+        body: JSON.stringify({ query_id: queryId, rating, comment: comment.value.trim() }),
+      });
+      up.disabled = down.disabled = true;
+      comment.hidden = send.hidden = true;
+      msg.className = "thanks";
+      msg.textContent = "Merci, votre retour est enregistré.";
+    } catch (err) {
+      send.disabled = false;
+      msg.className = "alert";
+      msg.textContent = `Retour non enregistré : ${err.message}`;
+    }
+  });
+
+  box.append(el("div", { class: "feedback" }, el("span", { text: "Cette réponse vous a-t-elle aidé ?" }), up, down, msg), comment, send);
+  return box;
+}
+
+function renderSources(sources) {
+  if (!sources.length) return null;
+  const details = el("details", {}, el("summary", { text: `Passages consultés (${sources.length})` }));
+  for (const s of sources) {
+    const validity = s.date_fin && s.date_fin < "2999-01-01"
+      ? `en vigueur du ${frenchDate(s.date_debut)} au ${frenchDate(s.date_fin)}`
+      : `en vigueur depuis le ${frenchDate(s.date_debut)}`;
+    details.append(el("div", { class: "source" },
+      link(s.url, `Article ${s.num}`), " ",
+      el("span", { class: "path", text: `${validity} · score ${s.score.toLocaleString("fr-FR", { maximumFractionDigits: 2 })}` }),
+      el("div", { class: "path", text: s.path }),
+      el("p", { text: s.extract }),
+    ));
+  }
+  return details;
+}
+
+function renderMeta(r) {
+  const parts = [
+    `droit au ${frenchDate(r.as_of)}`,
+    r.model,
+    r.prompt_version,
+    `recherche ${Math.round(r.retrieval_ms)} ms`,
+    r.llm_ms != null ? `génération ${Math.round(r.llm_ms)} ms` : null,
+    `total ${Math.round(r.total_ms)} ms`,
+  ].filter(Boolean);
+  return el("div", { class: "meta", text: parts.join(" · ") });
+}
+
+function renderAnswer(r) {
+  const card = el("article", { class: r.refused ? "card refusal" : "card" });
+  if (r.refused) {
+    const reason = r.refusal_reason === "modele"
+      ? (r.model_refusal_reason || "Le modèle estime que les articles trouvés ne permettent pas de répondre.")
+      : (REFUSAL_REASONS[r.refusal_reason] || r.refusal_reason);
+    card.append(
+      el("h2", { text: "Pas de réponse : sources insuffisantes" }),
+      el("p", { class: "answer", text: reason }),
+      el("p", { class: "path", text: "Plutôt que de risquer une réponse inventée, l'assistant préfère ne pas répondre. Reformulez la question, ou consultez les passages ci-dessous." }),
+    );
+  } else {
+    card.append(el("h2", { text: "Réponse" }), el("p", { class: "answer", text: r.answer }));
+    if (r.citations.length) {
+      const list = el("ul", { class: "citations" });
+      for (const c of r.citations) {
+        list.append(el("li", {}, link(c.url, `Article ${c.num}`), " ", el("span", { class: "path", text: c.path })));
+      }
+      card.append(el("h3", { text: "Articles cités" }), list);
+    }
+    if (r.no_valid_source) {
+      card.append(el("div", { class: "alert", text: "Attention : aucun article cité ne fait partie des passages consultés. Cette réponse n'est pas sourcée." }));
+    } else if (r.invalid_citations.length) {
+      card.append(el("div", { class: "alert", text: `Citations ignorées car absentes des passages consultés : ${r.invalid_citations.join(", ")}.` }));
+    }
+  }
+  card.append(renderSources(r.sources), renderMeta(r), renderFeedback(r.query_id));
+  return card;
+}
+
+async function ask(event) {
+  event.preventDefault();
+  const question = $("question").value.trim();
+  if (question.length < 3) return;
+  const submit = $("submit");
+  const result = $("result");
+  submit.disabled = true;
+  submit.replaceChildren(el("span", { class: "spinner", "aria-hidden": "true" }), "Recherche en cours...");
+  result.replaceChildren();
+  const payload = { question };
+  if ($("as-of").value) payload.as_of = $("as-of").value;
+  try {
+    const r = await api("/ask", { method: "POST", body: JSON.stringify(payload) });
+    result.replaceChildren(renderAnswer(r));
+    loadStatus();
+  } catch (err) {
+    result.replaceChildren(el("div", { class: "card error", text: `La question n'a pas pu être traitée : ${err.message}` }));
+  } finally {
+    submit.disabled = false;
+    submit.textContent = "Poser la question";
+  }
+}
+
+$("ask-form").addEventListener("submit", ask);
+$("question").addEventListener("keydown", (e) => {
+  if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) $("ask-form").requestSubmit();
+});
+document.querySelectorAll(".examples button").forEach((b) =>
+  b.addEventListener("click", () => { $("question").value = b.dataset.q; $("question").focus(); })
+);
+loadStatus();
+</script>
+</body>
+</html>

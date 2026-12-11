@@ -24,6 +24,7 @@ test. Une API web (FastAPI), lançable dans Docker, expose la recherche et les r
 | 5 | Génération avec citations et refus, modèle local ou API | Fait |
 | 6 | Jeu de test et évaluation comparative | Fait |
 | 7 | API FastAPI, Docker, suivi MLflow | Fait |
+| 7 bis | Interface web | Fait |
 | 8 | Résultats, CI, publication | À faire |
 
 Tous les chiffres publiés ici viennent de nos mesures, sur le jeu de test décrit plus bas.
@@ -310,10 +311,11 @@ python -m pip install -e ".[embed,api]"
 uvicorn lra.api.app:app --host 127.0.0.1 --port 8000
 ```
 
-Documentation interactive : http://127.0.0.1:8000/docs
+Interface web : http://127.0.0.1:8000. Documentation interactive : http://127.0.0.1:8000/docs
 
 | Route | Rôle |
 | --- | --- |
+| `GET /` | Interface web |
 | `GET /health` | État de la base, date du corpus, modèles chargés ou non |
 | `POST /search` | Articles les plus pertinents, sans génération : `{"query": "...", "k": 10, "as_of": "2026-11-08"}` |
 | `POST /ask` | Réponse citée ou refus : `{"question": "...", "as_of": "2026-11-08"}` |
@@ -358,6 +360,14 @@ docker compose -f docker-compose.yml -f docker-compose.gpu.yml --profile api up 
 
 Dans le conteneur, la base est jointe par son nom de service (`db:5432`) et Ollama par
 `host.docker.internal:11434`. Les autres réglages (`LRA_LLM`, `GROQ_API_KEY`...) viennent de `.env`.
+
+### Interface web
+
+Une seule page HTML, servie par l'API, sans framework ni dépendance : on pose une question (avec une date
+d'applicabilité facultative) et on obtient la réponse, les articles cités avec leur lien Légifrance, les
+passages consultés, les temps de recherche et de génération, et des boutons utile / pas utile qui
+alimentent `/feedback`. Un refus est affiché comme tel, avec son motif. Les textes du modèle sont insérés
+comme du texte, jamais comme du HTML. La page suit le thème clair ou sombre du système.
 
 **Journalisation.** Chaque appel à `/ask` et `/search` est enregistré dans la table `query_log` (question,
 modèle, version du prompt, refus et motif, articles cités, score, temps de recherche, de génération et
