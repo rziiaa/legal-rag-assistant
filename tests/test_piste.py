@@ -97,6 +97,17 @@ def test_missing_article_and_bad_credentials():
     assert check.status == "erreur" and check.detail == "RuntimeError"
 
 
+def test_forbidden_reports_http_status():
+    def handler(request):
+        if request.url.path == "/api/oauth/token":
+            return httpx.Response(200, json={"access_token": "t"})
+        return httpx.Response(403)
+
+    client = PisteClient("id", "secret", transport=httpx.MockTransport(handler), min_interval=0)
+    check = run(client, [LOCAL])[0]
+    assert check.status == "erreur" and check.detail == "HTTP 403"
+
+
 def test_report_summary_and_markdown():
     report = Report("2026-11-08", "production", 1, "abc")
     report.checks = [compare(LOCAL, article()), compare(LOCAL, article(etat="ABROGE", texte="x"))]
