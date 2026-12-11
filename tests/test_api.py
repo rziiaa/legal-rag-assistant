@@ -110,6 +110,16 @@ def test_invalid_requests_are_rejected(offline_client, path, body):
     assert offline_client.post(path, json=body).status_code == 422
 
 
+def test_index_serves_web_page(offline_client):
+    r = offline_client.get("/")
+    assert r.status_code == 200 and r.headers["content-type"].startswith("text/html")
+    page = r.text
+    assert "LexCommande" in page and "pas un conseil juridique" in page
+    for route in ("/health", "/ask", "/feedback"):
+        assert f'"{route}"' in page
+    assert "innerHTML" not in page  # textes du modèle et de l'utilisateur insérés en texte, jamais en HTML
+
+
 def test_health_reports_unreachable_db():
     import psycopg
 

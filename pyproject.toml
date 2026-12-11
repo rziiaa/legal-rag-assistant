@@ -25,6 +25,7 @@ where = ["src"]
 
 [tool.setuptools.package-data]
 "lra.db" = ["*.sql"]
+"lra.api" = ["static/*.html"]
 
 [tool.ruff]
 line-length = 110

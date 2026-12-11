@@ -6,6 +6,7 @@ Lancement :
 Documentation interactive : http://127.0.0.1:8000/docs
 
 Routes :
+- GET  /         : interface web ;
 - GET  /health   : état de la base et des modèles ;
 - POST /search   : articles les plus pertinents (hybride + reranking), sans génération ;
 - POST /ask      : réponse générée avec citations, ou refus ;
@@ -25,12 +26,14 @@ import time
 from collections.abc import Callable, Iterator
 from contextlib import asynccontextmanager
 from datetime import date
+from importlib import resources
 from typing import Annotated, Literal
 from uuid import UUID
 
 import httpx
 import psycopg
 from fastapi import Depends, FastAPI, HTTPException, Query, Request
+from fastapi.responses import HTMLResponse
 from pydantic import BaseModel, Field
 
 from lra.api import store
@@ -168,6 +171,13 @@ def create_app(
     )
 
     app.state.connect = connect
+
+    index_html = resources.files("lra.api").joinpath("static/index.html").read_text(encoding="utf-8")
+
+    @app.get("/", response_class=HTMLResponse, include_in_schema=False)
+    def index() -> str:
+        """Interface web : une page qui appelle /health, /ask et /feedback."""
+        return index_html
 
     @app.get("/health")
     def health() -> dict:
