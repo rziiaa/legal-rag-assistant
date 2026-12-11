@@ -14,10 +14,11 @@ Projet personnel de portfolio (IA générative, RAG, évaluation, industrialisat
 
 ## État d'avancement
 
-Le projet est **en cours de construction**. Le pipeline complet fonctionne en ligne de commande, de la
-recherche à la réponse citée, et la recherche comme les réponses générées sont évaluées sur un jeu de
-test. Une API web (FastAPI), lançable dans Docker, expose la recherche et les réponses citées, et les
-évaluations sont suivies dans MLflow. La CI reste à faire.
+Version 1.0. La chaîne complète fonctionne, de l'archive officielle à la réponse citée : en ligne de
+commande, par une API web (FastAPI) lançable dans Docker et par une interface web. La recherche et les
+réponses générées sont évaluées sur un jeu de test, les évaluations sont suivies dans MLflow, un
+échantillon du corpus est vérifié contre l'API Légifrance, et la CI lance le lint et les tests à chaque
+modification.
 
 | Jalon | Contenu | État |
 | --- | --- | --- |
@@ -29,7 +30,7 @@ test. Une API web (FastAPI), lançable dans Docker, expose la recherche et les r
 | 6 | Jeu de test et évaluation comparative | Fait |
 | 7 | API FastAPI, Docker, suivi MLflow | Fait |
 | 7 bis | Interface web | Fait |
-| 8 | Résultats, CI, publication | En cours : CI et vérification PISTE faites |
+| 8 | CI, vérification PISTE, publication | Fait (v1.0.0) |
 
 Tous les chiffres publiés ici viennent de nos mesures, sur le jeu de test décrit plus bas.
 
@@ -58,8 +59,11 @@ s'applique à une date `d` si `date_debut <= d < date_fin`, sauf les versions «
 | Vecteurs | `BAAI/bge-m3`, `Qwen/Qwen3-Embedding-0.6B`, `intfloat/multilingual-e5-large` | Recherche exacte (cosinus), sans index approximatif |
 | Hybride | Reciprocal Rank Fusion (k = 60) | Fusion par rangs, pas par scores |
 | Reranking | `BAAI/bge-reranker-v2-m3` sur les 30 meilleurs candidats | Score ramené entre 0 et 1 |
-| Génération | Local via Ollama (`qwen3:4b`, `ministral-3:3b`) ou API Groq | Sortie JSON imposée par schéma |
+| Génération | Local via Ollama (`ministral-3:3b` par défaut, `qwen3:4b`, `qwen3:8b`) ou API Groq | Sortie JSON imposée par schéma |
 | Contrôle | Code Python, pas le modèle | Un article cité absent des passages fournis est invalide |
+| Service | FastAPI, interface web, Docker (CPU ou GPU) | Journal des requêtes et des retours dans PostgreSQL |
+| Suivi | MLflow (base SQLite locale) | Import des fichiers de résultats, qui restent la référence |
+| Qualité | pytest, ruff, GitHub Actions | Tests d'intégration sur une base pgvector jetable |
 
 **Pourquoi PostgreSQL + pgvector plutôt qu'une base vectorielle dédiée.** Le corpus compte 2 433
 versions d'articles : la recherche exacte sur tous les vecteurs prend moins de 30 ms, sans index
@@ -467,19 +471,21 @@ data/                 données locales, non versionnées
 - Une branche par sujet, créée depuis `dev` : `feat/...`, `fix/...`, `docs/...`, `test/...`, `chore/...`.
 - Messages de commit au format `type: description` (ex. `feat: add keyword search`).
 - Pull request vers `dev` ; `main` correspond aux versions publiées.
-- Les tests doivent passer (`pytest`), ainsi que le linter (`ruff check src tests scripts`).
+- Les tests doivent passer (`pytest`), ainsi que le linter et le formatage (`ruff check .`, `ruff format --check .`) ;
+  la CI le vérifie sur chaque pull request.
 
 ## Limites
 
 - Périmètre : Code de la commande publique (parties législative et réglementaire, annexes), sans les
   textes liés (CCAG, arrêtés).
 - Le corpus est figé à la date de l'archive téléchargée ; les modifications ultérieures n'y sont pas.
+  `python -m lra.verify.piste` permet de vérifier un échantillon contre la version en ligne.
 - Le contrôle des citations vérifie qu'un article cité fait partie des articles fournis, pas qu'il
   appuie réellement la phrase qui le cite.
 - Jeu de test petit (26 questions avec réponse dans la partie test) : les intervalles de confiance sont
   larges et plusieurs méthodes ou modèles ne se départagent pas. Questions rédigées avec l'aide d'une IA,
   peu relues à la main.
-- La justesse des réponses est notée par un modèle juge, vérifié sur 20 réponses seulement (accord 85 %).
+- La justesse des réponses est notée par un modèle juge, vérifié sur 20 réponses seulement (accord 85 %, kappa 0,72).
 - Les articles de plus de 512 tokens sont tronqués pour `multilingual-e5-large` et pour le reranker.
 - L'option API envoie la question et les articles retrouvés à un service tiers (Groq).
 - Projet personnel, sans lien avec la DILA ni Légifrance, et sans caractère officiel.

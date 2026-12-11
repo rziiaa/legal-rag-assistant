@@ -166,7 +166,7 @@ def create_app(
     app = FastAPI(
         title="LexCommande",
         description="Assistant RAG sur le Code de la commande publique, avec citations et refus explicite.",
-        version="0.3.0",
+        version="1.0.0",
         lifespan=lifespan,
     )
 
